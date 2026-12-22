@@ -33,3 +33,32 @@ for(let i=0;i<80;i++)step(blinking,{},[low],.01,(...e)=>events.push(e));assert(!
 let gapBlink=newPlayer();gapBlink.z=9;step(gapBlink,{down:true},[bridge],.01);assert(gapBlink.z<10);
 let airborne=newPlayer();airborne.y=2;airborne.grounded=false;airborne.vy=3;step(airborne,{down:true},[flat],.01);assert.equal(airborne.y,R);assert(airborne.grounded);
 console.log('PASS: low hurdle requires blink; teleport distance, cooldown, low-pass score, safe ground and airborne snap verified.');
+
+const {STAGE_SPAN,levelAt,stageOf}=await import('./physics.js');
+assert.equal(STAGE_SPAN,120);assert.equal(levelAt(2),1);assert.equal(levelAt(121.999),1);assert.equal(levelAt(122),2);assert.equal(levelAt(242),3);assert.equal(levelAt(362),4);
+for(let seed=1;seed<=40;seed++){
+ for(let level=1;level<=12;level++){
+  const first=generate((level-1)*6,seed);
+  assert.equal(first.stage,stageOf(level).id);assert.equal(first.level,level);
+  if(level%3!==1)assert(first.obstacles.some(o=>o.kind==='plant'));
+  for(let i=(level-1)*6;i<level*6;i++){
+   const seg=generate(i,seed);
+   assert.equal(seg.stage,stageOf(level).id);
+   for(const o of seg.obstacles.filter(o=>o.kind!=='low'))assert(seg.obstacles.filter(v=>v.z===o.z).length<3);
+  }
+ }
+}
+const pipeline=generate(6,42),plant=pipeline.obstacles[0],plantWorld={...pipeline,gems:[],power:[],pads:[]};
+let bitten=newPlayer();bitten.x=bitten.laneFrom=plant.x;bitten.lane=LANES.indexOf(plant.x);bitten.z=plant.z-3;
+for(let i=0;i<70;i++)step(bitten,{},[plantWorld],.01);
+assert(bitten.dead);assert.match(bitten.reason,/snaproot/);
+let evasion=newPlayer();evasion.x=evasion.laneFrom=LANES.find(x=>x!==plant.x);evasion.lane=LANES.indexOf(evasion.x);evasion.z=plant.z-3;
+for(let i=0;i<36;i++)step(evasion,{},[plantWorld],.01);
+assert(!evasion.dead);
+let progressing=newPlayer();progressing.z=121.8;progressing.distance=119.8;const transitions=[];
+for(let i=0;i<25;i++)step(progressing,{},[flat],.01,(...e)=>transitions.push(e));
+assert.equal(progressing.level,2);assert.deepEqual(transitions.filter(e=>e[0]==='stage'),[['stage',2]]);
+progressing.z=241.8;progressing.distance=239.8;
+for(let i=0;i<25;i++)step(progressing,{},[flat],.01,(...e)=>transitions.push(e));
+assert.equal(progressing.level,3);assert.deepEqual(transitions.filter(e=>e[0]==='stage'),[['stage',2],['stage',3]]);
+console.log('PASS: 480 stage entries, recurring worlds, snaproot collisions and lane evasion, one stage event per milestone.');

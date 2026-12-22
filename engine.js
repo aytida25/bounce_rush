@@ -42,7 +42,7 @@ void main(){
  else if(mat>3.5&&mat<4.5)lit=mix(lit,c,0.68)+c*.16;
  else lit+=spec*.035;
  if(mat>5.5)lit=c;
- float dist=length(wPos-eye),fog=1.-exp(-dist*.011-dist*dist*.000035);
+ float dist=length(wPos-eye),fog=1.-exp(-dist*.008-dist*dist*.000035);
  gl_FragColor=vec4(mix(lit,fogColor,clamp(fog,0.,.94)),1.);
 }`;
 function mesh(){return []}
@@ -68,7 +68,7 @@ export class Renderer{
  m.data.push(r[0]*sx,r[1]*sy,r[2]*sz,x,r[3]*sx,r[4]*sy,r[5]*sz,y,r[6]*sx,r[7]*sy,r[8]*sz,z,...c,material);
  }
  render(eye,target,fov=Math.PI/3.45){
- let gl=this.gl,ext=this.ext,canvas=this.canvas,dpr=Math.min(window.devicePixelRatio||1,1.5),width=Math.floor(canvas.clientWidth*dpr),height=Math.floor(canvas.clientHeight*dpr);if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}gl.viewport(0,0,width,height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(this.program);gl.uniformMatrix4fv(this.uniform.vp,false,new Float32Array(mul(perspective(fov,width/Math.max(1,height),.1,220),view(eye,target))));gl.uniform3fv(this.uniform.eye,eye);gl.uniform3fv(this.uniform.fogColor,[.70,.86,1.0]);
+ let gl=this.gl,ext=this.ext,canvas=this.canvas,dpr=Math.min(window.devicePixelRatio||1,1.5),width=Math.floor(canvas.clientWidth*dpr),height=Math.floor(canvas.clientHeight*dpr);if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}gl.viewport(0,0,width,height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(this.program);gl.uniformMatrix4fv(this.uniform.vp,false,new Float32Array(mul(perspective(fov,width/Math.max(1,height),.1,220),view(eye,target))));gl.uniform3fv(this.uniform.eye,eye);gl.uniform3fv(this.uniform.fogColor,[.60,.83,.96]);
  for(let m of Object.values(this.meshes)){if(!m.data.length)continue;gl.bindBuffer(gl.ARRAY_BUFFER,m.buf);for(let [n,off] of [['aPos',0],['aNormal',12]]){const a=this.attrs[n];gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,24,off);ext.vertexAttribDivisorANGLE(a,0)}gl.bindBuffer(gl.ARRAY_BUFFER,m.inst);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(m.data),gl.DYNAMIC_DRAW);for(let [i,n] of ['i0','i1','i2','iColor'].entries()){let a=this.attrs[n];gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,4,gl.FLOAT,false,64,i*16);ext.vertexAttribDivisorANGLE(a,1)}ext.drawArraysInstancedANGLE(gl.TRIANGLES,0,m.count,m.data.length/16)}
  }
 }
@@ -90,18 +90,18 @@ export class CanvasRenderer {
   const cv=this.canvas,ctx=this.ctx,ratio=Math.min(1,1200/Math.max(cv.clientWidth,1),900/Math.max(cv.clientHeight,1)),w=Math.round(cv.clientWidth*ratio),h=Math.round(cv.clientHeight*ratio);
   if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
   ctx.clearRect(0,0,w,h);
-  const sky=ctx.createLinearGradient(0,0,0,h);sky.addColorStop(0,'#64c6ff');sky.addColorStop(.48,'#d3efff');sky.addColorStop(1,'#b5d9ff');ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);
+  const sky=ctx.createLinearGradient(0,0,0,h);sky.addColorStop(0,'#299fec');sky.addColorStop(.48,'#c0efff');sky.addColorStop(1,'#98d9f7');ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);
   const sun=ctx.createRadialGradient(w*.83,h*.15,0,w*.83,h*.15,w*.33);sun.addColorStop(0,'#fff7c79e');sun.addColorStop(.27,'#fbf4bc38');sun.addColorStop(1,'#fff4b400');ctx.fillStyle=sun;ctx.fillRect(0,0,w,h);
   let forward=normalize(target.map((v,i)=>v-eye[i])),right=normalize(cross(forward,[0,1,0])),up=cross(right,forward),fl=h/(2*Math.tan(fov/2)),faces=[];
   function cp(x,y,z){let a=x-eye[0],b=y-eye[1],c=z-eye[2];return [a*right[0]+b*right[1]+c*right[2],a*up[0]+b*up[1]+c*up[2],a*forward[0]+b*forward[1]+c*forward[2]]}
   function screen(v){return [w/2+v[0]*fl/v[2],h/2-v[1]*fl/v[2]]}
-  const light=normalize([-.55,1,.32]),fogColor=[.70,.86,1.0];
+  const light=normalize([-.55,1,.32]),fogColor=[.60,.83,.96];
   function css(color,b=1,fog=0,extra=0){return 'rgb('+color.map((c,i)=>Math.round(clamp((c*b+extra)*(1-fog)+fogColor[i]*fog,0,1)*255)).join(',')+')'}
   for(const o of this.objs){
    const {x,y,z,sx,sy,sz,r,c,mat,type}=o,p=cp(x,y,z),rad=Math.hypot(sx,sy,sz)*(type==='cube'?.56:1.05),dist=p[2];
    if(dist+rad<.22||dist-rad>136)continue;
    let pr=fl*rad/Math.max(.25,dist),sc=screen([p[0],p[1],Math.max(.25,p[2])]);if(sc[0]+pr<0||sc[0]-pr>w||sc[1]+pr<0||sc[1]-pr>h)continue;
-   let fog=clamp(1-Math.exp(-Math.max(0,dist)*.009-Math.max(0,dist)**2*.000035),0,.96);
+   let fog=clamp(1-Math.exp(-Math.max(0,dist)*.0075-Math.max(0,dist)**2*.000035),0,.96);
    let layer=Math.abs(x)>6.5?0:y<-.15?1:(type==='cube'&&y<.04&&sy<.36?2:3);
    if(type==='orb'){
     faces.push({layer,depth:dist,ellipse:[sc[0],sc[1],fl*sx/Math.max(.2,dist),fl*sy/Math.max(.2,dist)],fill:css(c,1.04,fog)});continue
