@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#61c9ff"><title>Bounce Rush — Popstar Skyways</title><meta name="description" content="Roll, jump and blink through a colorful endless world."><link rel="stylesheet" href="style.css"></head>
+<body>
+<audio id="music" src="skyways.mp3" preload="auto" loop></audio>
+<main id="game" aria-label="Bounce Rush 3D endless runner">
+ <canvas id="world" aria-label="3D game view; swipe up to jump, down to blink, left or right to change lanes"></canvas>
+ <div class="atmosphere"></div>
+ <header class="hud">
+ <div class="brand"><div class="brand-mark"><span></span></div><div>BOUNCE<span>RUSH</span><small>POPSTAR SKYWAYS</small></div></div>
+ <div class="run-stats" id="runStats"><div class="distance"><small>SCORE</small><strong id="score">0</strong></div><div class="mini-stat"><small>METERS</small><strong id="distance">0</strong></div><div class="gem-count"><i class="gem-icon"></i><strong id="gems">0</strong></div><div class="shield-count" id="shield" hidden>⬡ <span>SHIELD</span></div></div>
+ <div class="header-actions"><button id="sound" aria-label="Enable music and game sounds" title="Enable music and game sounds" aria-pressed="false" class="circle">♪</button><button id="pause" aria-label="Pause game" title="Pause game" class="circle" disabled>Ⅱ</button></div>
+ </header>
+ <div class="best" id="bestHud"><small>BEST DISTANCE</small><strong><span id="best">0</span> m</strong></div>
+ <div class="toast" id="toast" aria-live="polite"></div>
+ <div id="combo" class="combo" hidden><strong id="comboText">×2</strong> <span>GEM STREAK</span></div>
+ <div id="warning" class="warning" hidden><span>▼</span><div><b>LOW HURDLE</b><small>Swipe down / ↓ to blink</small></div></div>
+ <div id="speedDisplay" class="speed-bar"><div class="speed-top"><span>SPEED</span><span id="speed">0 km/h</span></div><div class="speed-track"><div id="speedFill"></div></div></div>
+ <div id="controls" class="controls" aria-label="Touch game controls">
+ <div class="steer"><button id="left" class="steer-btn" aria-label="Move one lane left"><span>‹</span><small>LEFT</small></button><button id="right" class="steer-btn" aria-label="Move one lane right"><span>›</span><small>RIGHT</small></button></div>
+ <div class="action-controls"><button id="blink" class="blink-btn" aria-label="Blink down"><span>↓</span><strong>BLINK</strong></button><button id="jump" class="jump-btn" aria-label="Jump. Hold for higher bounce"><span>↑</span><strong>JUMP</strong></button></div>
+ </div>
+ <div id="hint" class="hint"><span><kbd>A</kbd> <kbd>D</kbd> Change lane</span><span><kbd>↑</kbd> Jump</span><span><kbd>↓</kbd> Blink</span><span><kbd>P</kbd> Pause</span></div>
+ <section class="screen intro" id="intro"><div class="intro-content"><div class="eyebrow">POPSTAR SKYWAYS</div><h1>BOUNCE<br><span>RUSH</span><b>!</b></h1>
+ <div class="menu-record"><div><small>BEST SCORE</small><strong id="menuBestScore">0</strong></div><div><small>BEST DISTANCE</small><strong><span id="menuBestDistance">0</span> m</strong></div></div>
+ <div class="menu-buttons"><button id="play" class="primary"><span class="button-icon">▶</span><span id="playLabel">Play</span></button><button id="resumeMenu" class="secondary resume" disabled><span class="button-icon">Ⅱ</span><span>Resume<small id="resumeDetail">No saved run</small></span></button><button id="scores" class="secondary scores"><span class="button-icon">★</span><span>Scores</span></button></div>
+ <div class="instruction"><span><kbd>←</kbd><kbd>→</kbd> Change lane</span><span><kbd>↑</kbd> Jump</span><span><kbd>↓</kbd> Blink</span><span>or swipe</span></div></div></section>
+ <section class="screen overlay" id="paused" hidden><div class="modal"><div class="eyebrow">TAKE A BREATHER</div><h2>Paused</h2><div class="scoregrid"><div><small>SCORE</small><strong id="pauseScore">0</strong></div><div><small>DISTANCE</small><strong id="pauseDistance">0 m</strong></div></div><button id="resume" class="primary">Resume run</button><button id="restartPause" class="secondary">New run</button><button id="homePause" class="secondary">Main menu</button></div></section>
+ <section class="screen overlay" id="over" hidden><div class="modal"><div class="eyebrow" id="overReason">RUN OVER</div><h2>Nice run!</h2><div class="scoregrid"><div class="score-main"><small>SCORE</small><strong id="finalScore">0</strong></div><div><small>DISTANCE</small><strong><span id="finalDistance">0</span> m</strong></div><div><small>GEMS</small><strong id="finalGems">0</strong></div></div><p id="recordMsg"></p><button id="again" class="primary">Play again</button><button id="homeOver" class="secondary">Main menu</button></div></section>
+ <section class="screen overlay" id="scoreScreen" hidden><div class="modal score-modal"><div class="eyebrow">YOUR RUNS</div><h2>Scores</h2><div class="scoregrid"><div><small>BEST SCORE</small><strong id="historyBest">0</strong></div><div><small>BEST DISTANCE</small><strong id="historyDistance">0 m</strong></div></div><div class="history-head"><span>SCORE</span><span>METERS</span><span>GEMS</span></div><div id="historyList" class="history-list"></div><button id="backScores" class="primary">Back to menu</button></div></section>
+ <section class="screen overlay" id="confirm" hidden><div class="modal"><h2>New run?</h2><p>Your saved run will be replaced. Your best scores will stay.</p><button id="confirmNew" class="primary">Start new run</button><button id="cancelNew" class="secondary">Cancel</button></div></section>
+ <section id="unsupported" class="screen overlay" hidden><div class="modal"><h2>3D graphics unavailable</h2><p>Your browser could not start the 3D renderer.</p></div></section>
+</main><script type="module" src="game.js"></script></body></html>

@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import {generate,newPlayer,step,LEN,R,WIDTH,groundAt,scoreOf,SLIDE_HALF,LANES,LANE_CHANGE_TIME} from './physics.js';
+let checked=0;
+for(let seed=1;seed<=20;seed++)for(let i=0;i<150;i++){
+ let s=generate(i,seed);assert.deepEqual(s,generate(i,seed));assert(s.ground.length>=1);
+ assert(s.ground.every(([a,b])=>a>=i*LEN&&b<=(i+1)*LEN&&a<b));
+ assert(s.obstacles.length<=2);assert(s.gems.length>0);assert(s.gems.every(g=>Math.abs(g.x)<WIDTH/2));
+ checked++;
+}
+const flat={ground:[[-50,1000]],obstacles:[],gems:[],pads:[],power:[]};
+let p=newPlayer(),input={steer:0,press:true,hold:true},max=0;
+for(let i=0;i<140;i++){step(p,input,[flat],.01);input.press=false;max=Math.max(max,p.y)}
+assert(max>R+1);assert(p.grounded);assert.equal(p.y,R);
+let short=newPlayer();let high=0;for(let i=0;i<140;i++){step(short,{steer:0,press:i===0,hold:false},[flat],.01);high=Math.max(high,short.y)}assert(max>high+.1);
+let turn=newPlayer();step(turn,{laneDelta:1},[flat],.01);assert.equal(turn.lane,2);assert(turn.x>0&&turn.x<LANES[2]);for(let i=0;i<40;i++)step(turn,{},[flat],.01);assert.equal(turn.x,LANES[2]);assert.equal(turn.vx,0);
+for(let i=0;i<40;i++)step(turn,{laneDelta:i===0?1:0},[flat],.01);assert.equal(turn.x,LANES[2]);
+for(let i=0;i<40;i++)step(turn,{laneDelta:i===0?-1:0},[flat],.01);assert.equal(turn.lane,1);assert.equal(turn.x,0);
+for(let i=0;i<40;i++)step(turn,{laneDelta:i===0?-1:0},[flat],.01);assert.equal(turn.x,LANES[0]);
+for(let i=0;i<40;i++)step(turn,{laneDelta:i===0?-1:0},[flat],.01);assert.equal(turn.lane,0);assert.equal(turn.x,LANES[0]);
+let reversal=newPlayer();step(reversal,{laneDelta:-1},[flat],.01);step(reversal,{laneDelta:1,press:true},[flat],.01);for(let i=0;i<40;i++)step(reversal,{},[flat],.01);assert.equal(reversal.x,0);assert(!reversal.grounded);
+let off=newPlayer();for(let i=0;i<180;i++)step(off,{laneDelta:i===0?-1:0},[{...flat,ground:[]}],.01);assert(off.dead);
+let hit=newPlayer();let obs={...flat,obstacles:[{x:0,z:3.6,w:2,h:1,d:1,id:'1o'}]};for(let i=0;i<100;i++)step(hit,{steer:0},[obs],.01);assert(hit.dead);
+let shield=newPlayer();shield.shield=true;for(let i=0;i<100;i++)step(shield,{steer:0},[obs],.01);assert(!shield.dead&&!shield.shield);
+let spring=newPlayer();let pad={...flat,pads:[{x:0,z:3,id:'1p'}]};for(let i=0;i<8;i++)step(spring,{steer:0},[pad],.01);assert(spring.vy>9&&!spring.grounded);
+let gap=newPlayer();gap.z=7;let bridge={...flat,ground:[[0,10],[14,40]]};for(let i=0;i<140;i++)step(gap,{steer:0,press:i===13,hold:i<42},[bridge],.01);assert(!gap.dead&&gap.grounded);
+console.log('PASS:',checked,'deterministic generated segments; jump height, single-tap lane changes, lane limits, reversal, fall, shield, bounce pad and gap crossing verified.');
+const low={...flat,obstacles:[{kind:'low',x:0,z:10,w:8.65,h:2.75,clearance:.81,d:1.05,id:'1low'}]};
+let normal=newPlayer();normal.z=6;for(let i=0;i<85;i++)step(normal,{},[low],.01);assert(normal.dead);
+let blinking=newPlayer();blinking.z=6;const events=[];
+step(blinking,{down:true},[low],.01,(...e)=>events.push(e));assert(blinking.z>7.6&&blinking.slide>0);assert.equal(blinking.y,R);assert(SLIDE_HALF*2<.81);
+const zAfter=blinking.z;step(blinking,{down:true},[low],.01);assert(blinking.z-zAfter<.2);
+for(let i=0;i<80;i++)step(blinking,{},[low],.01,(...e)=>events.push(e));assert(!blinking.dead);assert.equal(blinking.lowCleared,1);assert(events.some(e=>e[0]==='lowpass'));assert.equal(scoreOf(blinking),Math.floor(blinking.distance)*10+100);
+let gapBlink=newPlayer();gapBlink.z=9;step(gapBlink,{down:true},[bridge],.01);assert(gapBlink.z<10);
+let airborne=newPlayer();airborne.y=2;airborne.grounded=false;airborne.vy=3;step(airborne,{down:true},[flat],.01);assert.equal(airborne.y,R);assert(airborne.grounded);
+console.log('PASS: low hurdle requires blink; teleport distance, cooldown, low-pass score, safe ground and airborne snap verified.');
