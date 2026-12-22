@@ -1,4 +1,4 @@
-import {LANES,LEN} from './physics.js?v=5';
+import {LANES,LEN} from './physics.js?v=6';
 
 export const LESSONS=['lane','blink','jump','plant'];
 export const TUTORIAL_SCALE=.20;

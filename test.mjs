@@ -93,3 +93,27 @@ step(plantRunner,{laneDelta:active.direction==='left'?-1:1},[stage],.01,event=>g
 assert(guide.learned.has('plant'));assert.equal(guide.active,null);
 assert.equal(guide.update(plantRunner,[stage],false),null);guide.reset();assert.equal(guide.learned.size,0);
 console.log('PASS: tutorial slow motion, safe hold, lane/blink/jump completion, plant evasion, persistent mastery and replay reset.');
+
+const {pipeMorphAt,profilePoint,TRANSITION_RADIUS}=await import('./terrain.js');
+const {recordTarget,goalInfo,activateRecord,safeSegments,safeSection,CELEBRATION_SCALE,CELEBRATION_TIME,celebrating}=await import('./celebration.js');
+assert.equal(pipeMorphAt(70,120),0);assert.equal(pipeMorphAt(165,120),1);assert.equal(pipeMorphAt(270,240),0);
+assert(pipeMorphAt(120,110)<pipeMorphAt(120,130));
+assert(pipeMorphAt(240,230)>pipeMorphAt(240,250));
+for(let z=120-TRANSITION_RADIUS;z<120+TRANSITION_RADIUS;z++)assert(pipeMorphAt(z,120)<=pipeMorphAt(z+1,120));
+assert.equal(profilePoint(Math.PI/2,0)[1],0);assert.equal(profilePoint(Math.PI/2,1)[1],0);
+assert(profilePoint(-Math.PI/2,1)[1]<profilePoint(-Math.PI/2,0)[1]);
+assert.equal(recordTarget(0),1000);assert.equal(recordTarget(650),651);
+assert.equal(goalInfo(600,650).target,651);assert.equal(goalInfo(1000,650,true).target,2000);
+let record=newPlayer();record.z=30;record.distance=28;record.gems=1;
+const original=[generate(0,42),generate(1,42),generate(2,42),generate(3,42),generate(4,42)];
+assert.equal(activateRecord(record,400),false);assert(activateRecord(record,330));assert.equal(activateRecord(record,330),false);
+assert(celebrating(record));assert.equal(record.celebration.remaining,CELEBRATION_TIME);assert.equal(CELEBRATION_SCALE,.25);
+const corridor=safeSegments(record,original);
+assert.equal(corridor[0],original[0]);assert.equal(corridor[4],original[4]);
+for(const s of corridor.slice(1,4)){assert(s.safe);assert(safeSection(record,s));assert.deepEqual(s.ground,[[s.start,s.start+LEN]]);assert.equal(s.obstacles.length,0);assert.equal(s.pads.length,0)}
+record.celebration.remaining=0;assert(!celebrating(record));assert(safeSegments(record,original)[2].safe);
+record.z=101;assert.equal(safeSegments(record,original),original);
+let crossing=newPlayer();crossing.z=30.2;crossing.distance=28.2;const recordEvents=[];
+for(let i=0;i<100;i++)step(crossing,{},original,.01,(event)=>recordEvents.push(event),280);
+assert(!crossing.dead);assert.equal(recordEvents.filter(e=>e==='record').length,1);assert(celebrating(crossing));
+console.log('PASS: animated slab-to-pipe profiles, score targets, record detection and obstacle-free celebration corridor.');

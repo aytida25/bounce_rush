@@ -1,3 +1,4 @@
+import {PROFILE_STEPS,profilePoint} from './terrain.js?v=6';
 // Small instanced WebGL renderer; all world geometry is generated locally.
 export const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), lerp=(a,b,t)=>a+(b-a)*t;
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]], normalize=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l)}, dot=(a,b)=>a.reduce((n,v,i)=>n+v*b[i],0);
@@ -52,6 +53,27 @@ function sphere(rows=17,cols=28){const out=mesh(),point=(a,b)=>[Math.sin(a)*Math
 function cylinder(top=1,bottom=1,sides=10){let out=mesh();for(let i=0;i<sides;i++){let a=i*2*Math.PI/sides,b=(i+1)*2*Math.PI/sides,p=[Math.cos(a)*top,.5,Math.sin(a)*top],q=[Math.cos(b)*top,.5,Math.sin(b)*top],r=[Math.cos(a)*bottom,-.5,Math.sin(a)*bottom],s=[Math.cos(b)*bottom,-.5,Math.sin(b)*bottom];tri(p,s,r,out);tri(p,q,s,out);tri([0,.5,0],p,q,out,[0,1,0]);tri([0,-.5,0],s,r,out,[0,-1,0])}return out}
 function diamond(sides=6){const out=mesh();for(let i=0;i<sides;i++){let a=i*Math.PI*2/sides,b=(i+1)*Math.PI*2/sides,p=[Math.cos(a),0,Math.sin(a)],q=[Math.cos(b),0,Math.sin(b)];tri([0,1,0],q,p,out);tri([0,-1,0],p,q,out)}return out}
 function disc(sides=28){let out=mesh();for(let i=0;i<sides;i++){let a=i*Math.PI*2/sides,b=(i+1)*Math.PI*2/sides;tri([0,0,0],[Math.cos(a),0,Math.sin(a)],[Math.cos(b),0,Math.sin(b)],out,[0,1,0])}return out}
+// A variable cross-section extrudes real solid lane geometry, not a texture swap.
+function roadProfile(t,sides=16){
+ const out=mesh(),center=[0,-(.25+t*.65),-.5];
+ for(let i=0;i<sides;i++){
+  const a=i*2*Math.PI/sides,b=(i+1)*2*Math.PI/sides,[x,y]=profilePoint(a,t),[xx,yy]=profilePoint(b,t);
+  const p=[x,y,-.5],q=[xx,yy,-.5],r=[x,y,.5],s=[xx,yy,.5];
+  tri(p,q,s,out);tri(p,s,r,out);
+  tri(center,q,p,out,[0,0,-1]);tri([center[0],center[1],.5],r,s,out,[0,0,1]);
+ }
+ return out
+}
+// Curved, tapered botanical leaves with a raised midrib and gently wavy margins.
+function leafBlade(rows=8,cols=4){
+ const out=mesh(),point=(u,v)=>{const width=Math.pow(Math.sin(Math.PI*u),.72)*(1+.085*Math.sin(u*32));return [v*width,.02+u,.27*Math.sin(u*Math.PI)-.115*Math.abs(v)**1.5*width+.045*Math.sin(u*13)*v]};
+ for(let i=0;i<rows;i++)for(let j=0;j<cols;j++){
+  const a=point(i/rows,-1+j*2/cols),b=point((i+1)/rows,-1+j*2/cols),c=point((i+1)/rows,-1+(j+1)*2/cols),d=point(i/rows,-1+(j+1)*2/cols);
+  tri(a,b,c,out);tri(a,c,d,out);tri(a,c,b,out);tri(a,d,c,out);
+ }
+ return out
+}
+function profileModels(sides){let all={};for(let i=0;i<=PROFILE_STEPS;i++)all['road'+i]=roadProfile(i/PROFILE_STEPS,sides);return all}
 const colorCache=new Map();
 function rgb(hex){if(!colorCache.has(hex)){let v=Number.parseInt(hex.replace('#',''),16);colorCache.set(hex,[(v>>16&255)/255,(v>>8&255)/255,(v&255)/255])}return colorCache.get(hex)}
 export class Renderer{
@@ -59,7 +81,7 @@ export class Renderer{
  this.canvas=canvas;const gl=canvas.getContext('webgl',{alpha:true,antialias:true,powerPreference:'high-performance'});if(!gl)throw Error('WebGL is unavailable');this.gl=gl;this.ext=gl.getExtension('ANGLE_instanced_arrays');if(!this.ext)throw Error('WebGL instancing unavailable');
  const compile=(type,src)=>{let s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s};
  let p=gl.createProgram();gl.attachShader(p,compile(gl.VERTEX_SHADER,vsrc));gl.attachShader(p,compile(gl.FRAGMENT_SHADER,fsrc));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));gl.useProgram(p);this.program=p;this.attrs={};for(let n of ['aPos','aNormal','i0','i1','i2','iColor'])this.attrs[n]=gl.getAttribLocation(p,n);this.uniform={};for(let n of ['vp','eye','fogColor'])this.uniform[n]=gl.getUniformLocation(p,n);
- this.meshes={};let sources={cube:cube(),ball:sphere(),orb:sphere(7,12),column:cylinder(.88,1,10),rock:cylinder(1,.48,7),cone:cylinder(.05,1,7),leaf:diamond(5),gem:diamond(7),disc:disc()};Object.entries(sources).forEach(([name,arr])=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(arr),gl.STATIC_DRAW);this.meshes[name]={buf:b,count:arr.length/6,data:[],inst:gl.createBuffer()}});
+ this.meshes={};let sources={cube:cube(),ball:sphere(),orb:sphere(7,12),organic:sphere(12,20),blade:leafBlade(),vine:cylinder(.72,1,15),...profileModels(20),column:cylinder(.88,1,10),rock:cylinder(1,.48,7),cone:cylinder(.05,1,7),leaf:diamond(5),gem:diamond(7),disc:disc()};Object.entries(sources).forEach(([name,arr])=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(arr),gl.STATIC_DRAW);this.meshes[name]={buf:b,count:arr.length/6,data:[],inst:gl.createBuffer()}});
  gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.clearColor(0,0,0,0);
  }
  begin(){for(let m of Object.values(this.meshes))m.data.length=0}
@@ -78,7 +100,7 @@ export class Renderer{
 export class CanvasRenderer {
  constructor(canvas){
   this.canvas=canvas;this.ctx=canvas.getContext('2d',{alpha:true});if(!this.ctx)throw Error('Canvas unavailable');this.software=true;
-  this.models={cube:cube(),column:cylinder(.88,1,8),rock:cylinder(1,.48,6),cone:cylinder(.05,1,6),leaf:diamond(5),gem:diamond(6),disc:disc(20),orb:sphere(4,7),ball:sphere(13,22)};
+  this.models={cube:cube(),column:cylinder(.88,1,8),rock:cylinder(1,.48,6),cone:cylinder(.05,1,6),leaf:diamond(5),gem:diamond(6),disc:disc(20),orb:sphere(4,7),organic:sphere(7,12),blade:leafBlade(5,2),vine:cylinder(.72,1,8),...profileModels(12),ball:sphere(13,22)};
   this.objs=[];
  }
  begin(){this.objs.length=0}
@@ -102,9 +124,11 @@ export class CanvasRenderer {
    if(dist+rad<.22||dist-rad>136)continue;
    let pr=fl*rad/Math.max(.25,dist),sc=screen([p[0],p[1],Math.max(.25,p[2])]);if(sc[0]+pr<0||sc[0]-pr>w||sc[1]+pr<0||sc[1]-pr>h)continue;
    let fog=clamp(1-Math.exp(-Math.max(0,dist)*.0075-Math.max(0,dist)**2*.000035),0,.96);
-   let layer=Math.abs(x)>6.5?0:y<-.15?1:(type==='cube'&&y<.04&&sy<.36?2:3);
-   if(type==='orb'){
-    faces.push({layer,depth:dist,ellipse:[sc[0],sc[1],fl*sx/Math.max(.2,dist),fl*sy/Math.max(.2,dist)],fill:css(c,1.04,fog)});continue
+   let layer=type.startsWith('road')?2:Math.abs(x)>6.5?0:y<-.15?1:(type==='cube'&&y<.04&&sy<.36?2:3);
+   if(type==='orb'||type==='organic'){
+    let rx=fl*sx/Math.max(.2,dist),ry=fl*sy/Math.max(.2,dist);
+    const organic=type==='organic'&&dist<64;
+    faces.push({layer,depth:dist,ellipse:[sc[0],sc[1],rx,ry],fill:css(c,1.04,fog),highlight:organic?css(c,1.24,fog,.04):null,shade:organic?css(c,.63,fog):null});continue
    }
    if(type==='ball'&&dist>1){
     faces.push({layer:y<-.4?1:5,depth:dist,ball:o,center:sc,radius:fl*sy/dist,fog});continue
@@ -155,7 +179,7 @@ export class CanvasRenderer {
     for(let latitude of [-.46,.46]){const rad=Math.sqrt(1-latitude*latitude);let path=false;ctx.beginPath();for(let i=0;i<=100;i++){let a=i*Math.PI*2/100,x=Math.cos(a)*rad,y=latitude,z=Math.sin(a)*rad,n=[r[0]*x+r[1]*y+r[2]*z,r[3]*x+r[4]*y+r[5]*z,r[6]*x+r[7]*y+r[8]*z];if(dot(n,forward)<.02){let xx=dot(n,right)*rr,yy=-dot(n,up)*rr;path?ctx.lineTo(xx,yy):ctx.moveTo(xx,yy);path=true}else path=false}ctx.lineWidth=rr*.12;ctx.strokeStyle='#fff1e7e6';ctx.stroke()}
     let highlight=ctx.createRadialGradient(-rr*.38,-rr*.44,0,-rr*.38,-rr*.44,rr*.46);highlight.addColorStop(0,'#fff5d5b0');highlight.addColorStop(1,'#fff5d500');ctx.fillStyle=highlight;ctx.fillRect(-rr,-rr,rr*2,rr*2);ctx.restore();continue
    }
-   ctx.fillStyle=face.fill;ctx.beginPath();if(face.ellipse){let [a,b,c,d]=face.ellipse;ctx.ellipse(a,b,Math.max(0,c),Math.max(0,d),0,0,Math.PI*2)}else{let pts=face.points;ctx.moveTo(...pts[0]);for(let i=1;i<pts.length;i++)ctx.lineTo(...pts[i]);ctx.closePath()}
+   ctx.fillStyle=face.fill;ctx.beginPath();if(face.ellipse){let [a,b,c,d]=face.ellipse;if(face.highlight){let g=ctx.createRadialGradient(a-c*.28,b-d*.32,0,a,b,Math.max(1,c,d));g.addColorStop(0,face.highlight);g.addColorStop(.58,face.fill);g.addColorStop(1,face.shade);ctx.fillStyle=g}ctx.ellipse(a,b,Math.max(0,c),Math.max(0,d),0,0,Math.PI*2)}else{let pts=face.points;ctx.moveTo(...pts[0]);for(let i=1;i<pts.length;i++)ctx.lineTo(...pts[i]);ctx.closePath()}
    ctx.fill();
    // Fine matching stroke removes seams between adjacent triangles.
    if(face.points){ctx.strokeStyle=face.fill;ctx.lineWidth=.45;ctx.stroke()}

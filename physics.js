@@ -41,11 +41,27 @@ export function generate(index,seed=42){
  return seg
 }
 export function groundAt(segs,x,z){if(Math.abs(x)>WIDTH/2+.10)return false;return segs.some(s=>s.ground.some(([a,b])=>z>=a-.05&&z<=b+.05))}
-export function newPlayer(){return {x:0,level:1,lane:1,laneFrom:0,laneTime:LANE_CHANGE_TIME,z:2,y:R,vx:0,vy:0,speed:10,grounded:true,coyote:.12,jumpBuffer:0,hold:0,impact:0,gems:0,combo:0,comboTimer:0,shield:false,dead:false,reason:'',seen:new Set(),passed:new Set(),distance:0,slide:0,blinkCooldown:0,blinkFlash:0,lowCleared:0}}
+export function newPlayer(){return {x:0,level:1,lane:1,laneFrom:0,laneTime:LANE_CHANGE_TIME,z:2,y:R,vx:0,vy:0,speed:10,grounded:true,coyote:.12,jumpBuffer:0,hold:0,impact:0,gems:0,combo:0,comboTimer:0,shield:false,dead:false,reason:'',seen:new Set(),passed:new Set(),distance:0,slide:0,blinkCooldown:0,blinkFlash:0,lowCleared:0,recordCelebrated:false,celebration:null}}
 export function scoreOf(p){return Math.floor(p.distance)*10+p.gems*50+p.lowCleared*100}
-export function step(p,input,segs,dt,emit=()=>{}){
+export const CELEBRATION_TIME=4.5,CELEBRATION_SCALE=.25;
+export function activateRecord(p,goal){
+ if(p.recordCelebrated||!Number.isFinite(goal)||goal<=0||scoreOf(p)<goal)return false;
+ p.recordCelebrated=true;
+ const from=Math.floor(p.z/LEN)*LEN;
+ p.celebration={from,to:from+LEN*3,remaining:CELEBRATION_TIME,score:scoreOf(p)};
+ if(p.y<R){p.y=R;p.vy=0;p.grounded=true;p.coyote=.115}
+ return true;
+}
+export const celebrating=p=>!!p.celebration&&p.celebration.remaining>0;
+export function safeSection(p,seg){const zone=p.celebration;return !!zone&&Number.isFinite(seg.start)&&seg.start>=zone.from&&seg.start<zone.to}
+export function safeSegments(p,segs){
+ if(!p.celebration||p.z>p.celebration.to+LEN)return segs;
+ return segs.map(s=>safeSection(p,s)?{...s,safe:true,ground:[[s.start,s.start+LEN]],obstacles:[],pads:[]}:s);
+}
+export function step(p,input,segs,dt,emit=()=>{},recordGoal=Infinity){
  if(p.dead)return;
- dt=clamp(dt,0,.037);const prevZ=p.z,prevY=p.y;
+ dt=clamp(dt,0,.037);const prevZ=p.z,prevY=p.y;segs=safeSegments(p,segs);
+ const checkRecord=()=>{if(activateRecord(p,recordGoal)){segs=safeSegments(p,segs);emit('record',p.celebration.score)}};
  p.speed=Math.min(23,10+p.distance*.012);
  // A directional tap or swipe picks exactly one adjacent lane; no drifting.
  const delta=clamp(Math.trunc(input.laneDelta||0),-2,2);
@@ -63,7 +79,7 @@ export function step(p,input,segs,dt,emit=()=>{}){
   else if(!p.grounded){p.vy=Math.min(-13,p.vy);p.coyote=0}
   emit('blink',safe);
  }
- p.distance=Math.max(0,p.z-2);const nextLevel=levelAt(p.z);if(nextLevel!==p.level){p.level=nextLevel;emit('stage',nextLevel)}
+ p.distance=Math.max(0,p.z-2);checkRecord();const nextLevel=levelAt(p.z);if(nextLevel!==p.level){p.level=nextLevel;emit('stage',nextLevel)}
  if(input.press&&!input.down){p.jumpBuffer=.14;p.slide=0}else p.jumpBuffer=Math.max(0,p.jumpBuffer-dt);
  if(p.grounded)p.coyote=.115;else p.coyote=Math.max(0,p.coyote-dt);
  if(p.jumpBuffer>0&&p.coyote>0){p.vy=8.3;p.grounded=false;p.coyote=0;p.jumpBuffer=0;p.hold=.22;p.impact=.6;emit('jump')}
@@ -74,9 +90,10 @@ export function step(p,input,segs,dt,emit=()=>{}){
  if(p.grounded)p.y=R;
  if(p.y<-8){p.dead=true;p.reason='Fell into the clouds';emit('dead',p.reason);return}
  for(const s of segs){
-  for(const pad of s.pads){if(!p.passed.has(pad.id)&&p.grounded&&p.slide===0&&Math.abs(p.x-pad.x)<1.05&&Math.abs(p.z-pad.z)<1){p.passed.add(pad.id);p.vy=11.5;p.grounded=false;p.coyote=0;p.hold=.12;p.impact=1;emit('bounce')}}
-  for(const g of s.gems){if(p.seen.has(g.id))continue;const y=p.y-(p.slide>0?R-SLIDE_HALF:0),d=Math.hypot(p.x-g.x,y-g.y,(p.z-g.z)*.9);if(d<1.05){p.seen.add(g.id);p.gems++;p.combo++;p.comboTimer=2.8;emit('gem',p.combo)}}
+  for(const pad of s.pads){if(!safeSection(p,s)&&!p.passed.has(pad.id)&&p.grounded&&p.slide===0&&Math.abs(p.x-pad.x)<1.05&&Math.abs(p.z-pad.z)<1){p.passed.add(pad.id);p.vy=11.5;p.grounded=false;p.coyote=0;p.hold=.12;p.impact=1;emit('bounce')}}
+  for(const g of s.gems){if(p.seen.has(g.id))continue;const y=p.y-(p.slide>0?R-SLIDE_HALF:0),d=Math.hypot(p.x-g.x,y-g.y,(p.z-g.z)*.9);if(d<1.05){p.seen.add(g.id);p.gems++;p.combo++;p.comboTimer=2.8;checkRecord();emit('gem',p.combo)}}
   for(const g of s.power){if(!p.seen.has(g.id)&&Math.hypot(p.x-g.x,p.y-g.y,p.z-g.z)<1.2){p.seen.add(g.id);p.shield=true;emit('shield')}}
+  if(safeSection(p,s))continue;
   for(const o of s.obstacles){
    if(p.passed.has(o.id))continue;
    const horizontal=Math.abs(p.x-o.x)<o.w/2+R*.73,present=p.z+R>o.z-o.d/2&&prevZ-R<o.z+o.d/2,low=o.kind==='low',bodyTop=p.y-R+2*(p.slide>0?SLIDE_HALF:R);
@@ -86,7 +103,7 @@ export function step(p,input,segs,dt,emit=()=>{}){
     if(p.shield){p.shield=false;p.slide=0;p.vy=5;p.grounded=false;emit('break')}
     else{p.dead=true;p.reason=low?'Hit a low hurdle — blink underneath!':o.kind==='plant'?'Caught by a snaproot plant!':'Crashed into a barrier';emit('dead',p.reason);return}
    }else if(low&&horizontal&&p.z-R>=o.z+o.d/2&&prevZ-R<o.z+o.d/2){
-    p.passed.add(o.id);p.lowCleared++;emit('lowpass',p.lowCleared)
+    p.passed.add(o.id);p.lowCleared++;checkRecord();emit('lowpass',p.lowCleared)
    }
   }
  }
