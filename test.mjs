@@ -62,3 +62,34 @@ progressing.z=241.8;progressing.distance=239.8;
 for(let i=0;i<25;i++)step(progressing,{},[flat],.01,(...e)=>transitions.push(e));
 assert.equal(progressing.level,3);assert.deepEqual(transitions.filter(e=>e[0]==='stage'),[['stage',2],['stage',3]]);
 console.log('PASS: 480 stage entries, recurring worlds, snaproot collisions and lane evasion, one stage event per milestone.');
+
+const {TutorialCoach,TUTORIAL_SCALE}=await import('./tutorial.js');
+let writes=[],coach=new TutorialCoach([],v=>writes.push(v));
+let runner=newPlayer(),lessons=[generate(0,17),generate(1,17),generate(2,17)];
+assert.equal(coach.update(runner,lessons).kind,'lane');
+assert.equal(coach.scale(runner),TUTORIAL_SCALE);
+for(let i=0;i<1000;i++){coach.update(runner,lessons);if(coach.scale(runner)>0)step(runner,{},lessons,.01)}
+assert.equal(coach.scale(runner),0);assert(!runner.dead);assert(runner.z<7);
+step(runner,{laneDelta:-1},lessons,.01,(event)=>coach.respond(event,runner,lessons));assert(coach.learned.has('lane'));assert.equal(coach.active,null);assert.equal(coach.scale(runner),1);
+let restored=new TutorialCoach(writes.at(-1));assert.equal(restored.update(newPlayer(),lessons),null);
+// Wait for the gate's prompt, stop at the safe action point, then blink.
+for(let i=0;i<600&&!coach.active;i++){step(runner,{},lessons,.01);coach.update(runner,lessons)}
+assert.equal(coach.active.kind,'blink');
+for(let i=0;i<600&&coach.scale(runner)>0;i++)step(runner,{},lessons,.01);
+assert(!runner.dead);assert.equal(coach.scale(runner),0);
+step(runner,{down:true},lessons,.01,event=>coach.respond(event,runner,lessons));
+assert(coach.learned.has('blink'));assert.equal(coach.active,null);
+for(let i=0;i<600&&!coach.active;i++){step(runner,{},lessons,.01);coach.update(runner,lessons)}
+assert(!runner.dead);assert.equal(coach.active.kind,'jump');
+for(let i=0;i<600&&coach.scale(runner)>0;i++)step(runner,{},lessons,.01);
+assert.equal(coach.scale(runner),0);assert(!runner.dead);
+step(runner,{press:true,hold:true},lessons,.01,event=>coach.respond(event,runner,lessons));
+assert(coach.learned.has('jump'));assert.equal(coach.active,null);
+for(let i=0;i<80;i++)step(runner,{hold:i<23},lessons,.01);
+assert(!runner.dead);assert(runner.z>54);
+const stage=generate(6,17),o=stage.obstacles[0],plantRunner=newPlayer();plantRunner.lane=LANES.indexOf(o.x);plantRunner.x=plantRunner.laneFrom=o.x;plantRunner.z=o.z-6;plantRunner.distance=plantRunner.z-2;plantRunner.level=2;plantRunner.speed=11.5;
+const guide=new TutorialCoach(['lane','blink','jump']);let active=guide.update(plantRunner,[stage]);assert.equal(active.kind,'plant');
+step(plantRunner,{laneDelta:active.direction==='left'?-1:1},[stage],.01,event=>guide.respond(event,plantRunner,[stage]));
+assert(guide.learned.has('plant'));assert.equal(guide.active,null);
+assert.equal(guide.update(plantRunner,[stage],false),null);guide.reset();assert.equal(guide.learned.size,0);
+console.log('PASS: tutorial slow motion, safe hold, lane/blink/jump completion, plant evasion, persistent mastery and replay reset.');

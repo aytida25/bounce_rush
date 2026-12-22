@@ -4,7 +4,7 @@ An original endless 3D browser runner. Roll a red ball through Emerald Highlands
 
 ## Play
 Use left/right arrows or swipe left/right to change one lane. Up or swipe up jumps; Down or swipe down blinks. P or Escape pauses. Tap Play to enable original looping music, and use the sound toggle to mute.
-How to Play and Options are available from both the main and pause menus. Tutorial and action popup settings, best scores, and saved runs are stored locally.
+How to Play and Options are available from both the main and pause menus. Tutorials use animated visual gestures, context-sensitive slow motion, and a safe hold when needed. Successfully performed gestures are remembered locally and do not repeat; use Options > Replay tutorials to relearn them. Action popup settings, best scores, and saved runs are stored locally.
 
 ## GitHub Pages
 This repository is a buildless static site. In Settings > Pages, choose Deploy from a branch, main, and /(root), then Save. No build or dependencies are required.

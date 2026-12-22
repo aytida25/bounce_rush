@@ -1,5 +1,6 @@
-import {Renderer,CanvasRenderer,quat,qmul,lerp} from './engine.js?v=4';
-import {LEN,WIDTH,R,LANES,rand,generate,groundAt,newPlayer,step,clamp,scoreOf,SLIDE_HALF,LANE_CHANGE_TIME,STAGE_SPAN,levelAt,stageOf} from './physics.js?v=4';
+import {Renderer,CanvasRenderer,quat,qmul,lerp} from './engine.js?v=5';
+import {LEN,WIDTH,R,LANES,rand,generate,groundAt,newPlayer,step,clamp,scoreOf,SLIDE_HALF,LANE_CHANGE_TIME,STAGE_SPAN,levelAt,stageOf} from './physics.js?v=5';
+import {TutorialCoach} from './tutorial.js?v=5';
 const $=id=>document.getElementById(id), game=$('game');let canvas=$('world');
 let renderer;
 try{renderer=new Renderer(canvas)}catch(e){console.info('Using software 3D rendering:',e.message);try{let replacement=canvas.cloneNode();canvas.replaceWith(replacement);canvas=replacement;renderer=new CanvasRenderer(canvas)}catch(err){console.error(err);$('unsupported').hidden=false;$('intro').hidden=true;throw err}}
@@ -13,6 +14,27 @@ if(saved?.version!==2||!saved?.player||saved.player.dead||!Array.isArray(saved.p
 const fmt=n=>Math.floor(n).toLocaleString('en-US');
 const keys=new Set(),touch={jump:false,dragId:null,swipeHold:0,swipeType:null},input={laneDelta:0,press:false,hold:false,down:false};
 let tutorial=read('bounce-rush-tutorial',true)!==false,feedback=read('bounce-rush-feedback',true)!==false,settingsFrom='intro';
+const coach=new TutorialCoach(read('bounce-rush-lessons-v1',[]), learned=>write('bounce-rush-lessons-v1',learned));
+let cueSignature='',simScale=1,renderAt=0;
+function syncViewport(){game.style.setProperty('--app-height',Math.floor(window.visualViewport?.height||window.innerHeight)+'px')}
+window.addEventListener('resize',syncViewport);window.visualViewport?.addEventListener('resize',syncViewport);syncViewport();
+function refreshCue(segs=currentSegments()){
+ const active=coach.update(p,segs,tutorial&&mode==='playing'),el=$('tutorialCue');
+ const signature=active?active.kind+':'+active.direction:'';
+ simScale=active?coach.scale(p):1;
+ const pace=simScale===0?'Ⅱ':'0.2×';
+ if(signature!==cueSignature){
+  cueSignature=signature;el.hidden=!active;
+  game.dataset.cue=active?.direction||'';
+  if(active){
+   const cues={both:['↔','← →','Swipe horizontally or press an arrow to change lane.'],left:['←','←','Move left to dodge the plant.'],right:['→','→','Move right to dodge the plant.'],up:['↑','↑','Swipe up or press up to jump.'],down:['↓','↓','Swipe down or press down to blink.']};
+   const [arrow,key,label]=cues[active.direction];
+   $('cueArrow').textContent=arrow;$('cueKey').textContent=key;$('cueAccessible').textContent=label;el.dataset.direction=active.direction;
+  }else $('cueAccessible').textContent='';
+ }
+ if(active)$('cuePace').textContent=pace;
+}
+function clearCue(){coach.clear();cueSignature='';simScale=1;$('tutorialCue').hidden=true;game.dataset.cue='';$('cueAccessible').textContent=''}
 let muted=read('bounce-rush-muted',false)===true,audio,audioUnlocked=false,saveTimer=0,confirmFrom='menu';
 const music=$('music');music.volume=.50;
 function soundButton(){const enabled=!muted&&audioUnlocked,el=$('sound');el.textContent=enabled?'♫':'♪';el.classList.toggle('muted',!enabled);el.setAttribute('aria-pressed',String(enabled));el.setAttribute('aria-label',enabled?'Mute music and game sounds':'Enable music and game sounds');el.title=enabled?'Mute music and sounds':'Enable music and sounds'}
@@ -28,9 +50,10 @@ function refreshHistory(){$('historyBest').textContent=fmt(bestScore);$('history
 function sound(type){if(muted||!audioUnlocked)return;try{audio ||= new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume().catch(()=>{});const now=audio.currentTime,settings={stage:[380,920,.35,'triangle'],lane:[255,400,.075,'sine'],gem:[740,1040,.13,'sine'],jump:[290,480,.14,'triangle'],land:[100,52,.1,'sine'],bounce:[160,570,.27,'triangle'],shield:[460,940,.35,'sine'],break:[180,80,.22,'sawtooth'],blink:[590,250,.18,'triangle'],lowpass:[510,1010,.21,'sine'],dead:[210,54,.45,'triangle']};let [f1,f2,d,shape]=settings[type]||settings.jump;let o=audio.createOscillator(),g=audio.createGain();o.type=shape;o.frequency.setValueAtTime(f1,now);o.frequency.exponentialRampToValueAtTime(f2,now+d);g.gain.setValueAtTime(.0001,now);g.gain.exponentialRampToValueAtTime(type==='land'?.035:type==='lane'?.045:.11,now+.012);g.gain.exponentialRampToValueAtTime(.0001,now+d);o.connect(g);g.connect(audio.destination);o.start(now);o.stop(now+d+.01)}catch{}}
 $('sound').onclick=()=>{if(muted||!audioUnlocked){muted=false;write('bounce-rush-muted',false);unlockAudio();sound('gem')}else{muted=true;write('bounce-rush-muted',true);syncMusic()}};
 soundButton();
-function showToast(text,kind='feedback'){if(kind==='tutorial'&&!tutorial||kind!=='tutorial'&&!feedback)return;$('toast').textContent=text;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),1050)}
+function showToast(text){if(!feedback||coach.active)return;$('toast').textContent=text;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),1050)}
 function popParticles(kind,count=12){let colors=kind==='gem'?['#ffdc75','#fff2b4','#ffc043']:kind==='bounce'?['#83f6de','#f6ffd6','#54dbc8']:kind==='blink'?['#d6f9ff','#61cfff','#fff6ba']:['#e8ce96','#ffdd8b','#a8df6d'];for(let i=0;i<count;i++){let a=Math.random()*Math.PI*2,v=.7+Math.random()*3.2;particles.push({x:p.x,y:p.y,z:p.z,vx:Math.cos(a)*v,vy:1+Math.random()*3,vz:Math.sin(a)*v,life:.35+Math.random()*.45,max:.8,size:.05+Math.random()*.09,color:colors[i%colors.length]})}}
 function emit(type,value){
+ if(['lane','jump','blink'].includes(type)){coach.respond(type,p,currentSegments());refreshCue()}
  sound(type);
  if(type==='stage'){showToast('LEVEL '+value+' · '+stageOf(value).name.toUpperCase());popParticles('bounce',28)}
  if(type==='gem'){popParticles('gem',7);if(value>0&&value%5===0)showToast(value+' GEM STREAK!')}
@@ -44,8 +67,8 @@ function emit(type,value){
  if(type==='dead'){popParticles('dust',30);shake=.25;endRun(value)}
 }
 function currentSegments(){let n=Math.floor(p.z/LEN),list=[];for(let i=n-2;i<=n+7;i++){if(!segments.has(i))segments.set(i,generate(i,seed));list.push(segments.get(i))}for(let id of segments.keys())if(id<n-3)segments.delete(id);return list}
-function showMode(next){mode=next;game.classList.toggle('menu',next==='menu');game.classList.toggle('stopped',next!=='playing');for(const id of ['intro','over','paused','scoreScreen','confirm','helpScreen','optionsScreen','feedbackScreen'])$(id).hidden=true;$('pause').disabled=next!=='playing'&&next!=='paused';$('pause').textContent=next==='paused'?'▶':'Ⅱ';if(next==='menu'){$('intro').hidden=false;updateMenu()}if(next==='paused'){$('paused').hidden=false;$('pauseScore').textContent=fmt(scoreOf(p));$('pauseDistance').textContent=fmt(p.distance)+' m';$('pauseStage').textContent='Level '+p.level+' · '+stageOf(p.level).name}$('toast').classList.remove('show');$('warning').hidden=true;clearInput();acc=0;saveTimer=0;hud();syncMusic()}
-function reset(menu=false){p=newPlayer();seed=menu?4242:Math.floor(Math.random()*1e8);segments.clear();particles=[];q=[0,0,0,1];camX=0;camY=6.25;shake=0;runBest=best;runBestScore=bestScore;showMode(menu?'menu':'playing');if(!menu){saveRun();showToast('SWIPE TO CHANGE LANES','tutorial')}}
+function showMode(next){mode=next;game.classList.toggle('menu',next==='menu');game.classList.toggle('stopped',next!=='playing');for(const id of ['intro','over','paused','scoreScreen','confirm','helpScreen','optionsScreen','feedbackScreen'])$(id).hidden=true;$('pause').disabled=next!=='playing'&&next!=='paused';$('pause').textContent=next==='paused'?'▶':'Ⅱ';if(next==='menu'){$('intro').hidden=false;updateMenu()}if(next==='paused'){$('paused').hidden=false;$('pauseScore').textContent=fmt(scoreOf(p));$('pauseDistance').textContent=fmt(p.distance)+' m';$('pauseStage').textContent='Level '+p.level+' · '+stageOf(p.level).name}$('toast').classList.remove('show');clearCue();clearInput();acc=0;saveTimer=0;if(next==='playing')refreshCue();hud();syncMusic()}
+function reset(menu=false){p=newPlayer();seed=menu?4242:Math.floor(Math.random()*1e8);segments.clear();particles=[];q=[0,0,0,1];camX=0;camY=6.25;shake=0;runBest=best;runBestScore=bestScore;showMode(menu?'menu':'playing');if(!menu){saveRun();refreshCue()}}
 function startNew(){clearSaved();reset();unlockAudio();sound('jump')}
 function askNew(){if(!saved&&mode!=='paused'){startNew();return}confirmFrom=mode;$('intro').hidden=true;$('paused').hidden=true;$('confirm').hidden=false}
 function resumeSaved(){if(!saved)return;const data=saved;p=Object.assign(newPlayer(),data.player,{seen:new Set(data.player.seen),passed:new Set(data.player.passed)});if(!Number.isInteger(data.player.lane)){p.lane=clamp(Math.round(p.x/2.8)+1,0,2);p.x=p.laneFrom=LANES[p.lane];p.laneTime=LANE_CHANGE_TIME;p.vx=0}p.level=levelAt(p.z);seed=data.seed;runBest=data.runBest??best;runBestScore=data.runBestScore??bestScore;q=data.q||[0,0,0,1];segments.clear();if(!Number.isInteger(data.player.level)){for(const seg of currentSegments())for(const o of seg.obstacles){if(o.kind!=='low'&&Math.abs(p.x-o.x)<o.w/2+R*.73&&Math.abs(p.z-o.z)<o.d/2+R)p.passed.add(o.id)}}particles=[];camX=p.x*.22;camY=6.25;shake=0;showMode('playing');unlockAudio();showToast('LET’S ROLL!')}
@@ -53,15 +76,9 @@ function endRun(reason){const score=scoreOf(p),distance=Math.floor(p.distance),r
 function hud(){
  const score=scoreOf(p),level=levelAt(p.z),stage=stageOf(level),progress=p.distance%STAGE_SPAN;
  $('score').textContent=fmt(score);$('distance').textContent=fmt(p.distance);$('gems').textContent=p.gems;$('shield').hidden=!p.shield;$('combo').hidden=mode!=='playing'||p.combo<3||!feedback;$('comboText').textContent='×'+p.combo;
- $('speed').textContent=Math.round(p.speed*3.6)+' km/h';$('speedFill').style.width=clamp(p.speed/23*100,0,100)+'%';$('best').textContent=fmt(best);$('blink').classList.toggle('cooldown',p.blinkCooldown>0);
+ $('speed').textContent=Math.round(p.speed*simScale*3.6)+' km/h';$('speedFill').style.width=clamp(p.speed*simScale/23*100,0,100)+'%';$('best').textContent=fmt(best);$('blink').classList.toggle('cooldown',p.blinkCooldown>0);
  $('levelNumber').textContent='LEVEL '+level;$('stageName').textContent=stage.name;$('stageProgress').style.width=clamp(progress/STAGE_SPAN*100,0,100)+'%';$('stageNext').textContent=Math.ceil(STAGE_SPAN-progress)+' m to next';game.dataset.stage=stage.id;
- const warning=$('warning');warning.hidden=true;
- if(mode==='playing'){updateBest();if(!tutorial)return;const segs=currentSegments(),range=Math.max(9,p.speed*.9),ahead=segs.flatMap(s=>s.obstacles).filter(o=>!p.passed.has(o.id)&&o.z-p.z<range&&o.z-p.z>-1).sort((a,b)=>a.z-b.z);
- let gate=ahead.find(o=>o.kind==='low'),plant=ahead.find(o=>o.kind==='plant'&&Math.abs(o.x-LANES[p.lane])<.5);
- let gap=segs.flatMap(s=>s.ground.filter(([a,b])=>b<s.start+LEN-.1).map(([a,b])=>b)).find(z=>z-p.z>0&&z-p.z<range*.8);
- const hint=gate&&!p.slide?['▼','LOW HURDLE','Swipe down / ↓ to blink']:plant?['!','SNAPROOT AHEAD','Swipe to another lane or jump']:gap?['▲','GAP AHEAD','Swipe up / ↑ to jump']:null;
- if(hint){$('warningIcon').textContent=hint[0];$('warningTitle').textContent=hint[1];$('warningText').textContent=hint[2];warning.hidden=false}
- }
+ if(mode==='playing')updateBest();
 }
 function pause(){if(!$('helpScreen').hidden||!$('optionsScreen').hidden||!$('feedbackScreen').hidden)return;if(mode==='playing'){saveRun();showMode('paused')}else if(mode==='paused'&&$('confirm').hidden){showMode('playing');unlockAudio()}}
 $('play').onclick=askNew;$('resumeMenu').onclick=resumeSaved;$('again').onclick=startNew;$('pause').onclick=pause;$('resume').onclick=pause;$('restartPause').onclick=askNew;$('homePause').onclick=()=>{saveRun();reset(true)};$('homeOver').onclick=()=>reset(true);
@@ -72,7 +89,8 @@ function closePanel(id){$(id).hidden=true;$(settingsFrom).hidden=false}
 $('howTo').onclick=()=>openPanel('helpScreen','intro');$('options').onclick=()=>openPanel('optionsScreen','intro');$('pauseHelp').onclick=()=>openPanel('helpScreen','paused');$('pauseOptions').onclick=()=>openPanel('optionsScreen','paused');
 $('openFeedback').onclick=()=>openPanel('feedbackScreen','intro');$('pauseFeedback').onclick=()=>openPanel('feedbackScreen','paused');$('feedbackBack').onclick=()=>closePanel('feedbackScreen');
 $('helpBack').onclick=()=>closePanel('helpScreen');$('optionsBack').onclick=()=>closePanel('optionsScreen');
-$('tutorialToggle').onchange=e=>{tutorial=e.target.checked;write('bounce-rush-tutorial',tutorial);if(!tutorial)$('warning').hidden=true};
+$('tutorialToggle').onchange=e=>{tutorial=e.target.checked;write('bounce-rush-tutorial',tutorial);if(!tutorial)clearCue();$('tutorialSettingsStatus').textContent=tutorial?'Learned gestures are remembered on this device.':'Visual tutorials are turned off.'};
+$('resetTutorial').onclick=()=>{coach.reset();clearCue();tutorial=true;$('tutorialToggle').checked=true;write('bounce-rush-tutorial',true);$('tutorialSettingsStatus').textContent='Tutorials will replay when you return to your run.'};
 $('feedbackToggle').onchange=e=>{feedback=e.target.checked;write('bounce-rush-feedback',feedback);if(!feedback){$('toast').classList.remove('show');$('combo').hidden=true}};
 const gameKeys=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space','KeyA','KeyD','KeyW','KeyS','KeyP','Escape'];
 document.addEventListener('keydown',e=>{if(gameKeys.includes(e.code)&&mode==='playing')e.preventDefault();if(e.code==='Escape'&&!$('feedbackScreen').hidden){closePanel('feedbackScreen');return}if(!$('feedbackScreen').hidden)return;if(e.repeat)return;if(e.code==='Escape'&&!$('helpScreen').hidden){closePanel('helpScreen');return}if(e.code==='Escape'&&!$('optionsScreen').hidden){closePanel('optionsScreen');return}if(e.code==='Escape'&&!$('confirm').hidden){$('cancelNew').click();return}if(e.code==='Escape'&&!$('scoreScreen').hidden){$('backScores').click();return}if(e.code==='Escape'||e.code==='KeyP'){pause();return}if(mode!=='playing')return;if(!audioUnlocked&&!muted)unlockAudio();if(['ArrowLeft','KeyA'].includes(e.code))changeLane(-1);if(['ArrowRight','KeyD'].includes(e.code))changeLane(1);if(['Space','ArrowUp','KeyW'].includes(e.code))input.press=true;if(['ArrowDown','KeyS'].includes(e.code))input.down=true;keys.add(e.code)});
@@ -81,7 +99,7 @@ function bindControl(id,action){const el=$(id);let ids=new Set();el.addEventList
 bindControl('left',-1);bindControl('right',1);bindControl('jump','jump');bindControl('blink','blink');
 let dragX=0,dragY=0;
 canvas.addEventListener('pointerdown',e=>{if(mode!=='playing'||touch.dragId!==null)return;if(!audioUnlocked&&!muted)unlockAudio();touch.dragId=e.pointerId;dragX=e.clientX;dragY=e.clientY;touch.swipeType=null;canvas.setPointerCapture(e.pointerId)});
-function recognizeSwipe(e){if(e.pointerId!==touch.dragId||touch.swipeType||mode!=='playing')return;const dx=e.clientX-dragX,dy=e.clientY-dragY;if(Math.max(Math.abs(dx),Math.abs(dy))<20)return;
+function recognizeSwipe(e){if(e.pointerId!==touch.dragId||touch.swipeType||mode!=='playing')return;const dx=e.clientX-dragX,dy=e.clientY-dragY;if(Math.max(Math.abs(dx),Math.abs(dy))<Math.max(12,Math.min(20,canvas.clientWidth*.038)))return;
  if(Math.abs(dy)>Math.abs(dx)*1.10){touch.swipeType='vertical';if(dy<0){input.press=true;touch.swipeHold=.22}else input.down=true}else{touch.swipeType='horizontal';changeLane(dx>0?1:-1)}}
 canvas.addEventListener('pointermove',recognizeSwipe);
 for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,e=>{if(e.pointerId===touch.dragId){if(type==='pointerup')recognizeSwipe(e);touch.dragId=null;touch.swipeType=null}});
@@ -202,7 +220,7 @@ function drawPlayer(segs){
 function drawScene(segs,dt){
  renderer.begin();origin=Math.floor(p.z/LEN)*LEN;
  for(let seg of segs){
-  if(renderer.software&&(seg.index<Math.floor(p.z/LEN)-1||seg.index>Math.floor(p.z/LEN)+4))continue;
+  const near=Math.floor(p.z/LEN),far=renderer.software?4:canvas.clientWidth<800?5:7;if(seg.index<near-1||seg.index>near+far)continue;
   for(const [a,b] of seg.ground)platform(seg,a,b);decor(seg);
   for(let o of seg.obstacles)if(!p.passed.has(o.id))obstacle(o);
   seg.pads.forEach(pad);seg.gems.forEach(g=>item(g));seg.power.forEach(g=>item(g,true));
@@ -212,19 +230,22 @@ function drawScene(segs,dt){
  drawPlayer(segs);
  const aspect=canvas.clientWidth/Math.max(1,canvas.clientHeight),portrait=aspect<.8,menu=mode==='menu',factor=1-Math.exp(-dt*7),follow=menu?(portrait?-.2:-3.0):p.x*.22;
  camX=lerp(camX,follow,factor);camY=lerp(camY,(portrait?7.7:5.8)+Math.max(0,p.y-R)*.27,factor);
- let behind=portrait?12.0:10.4,lookAhead=portrait?5.8:7.1;let eye=[camX+(shake*Math.sin(time*48)),camY+shake*Math.cos(time*36),-(p.z-origin)+behind];let target=[menu?(portrait?0:-3.3):p.x*.12,menu?(portrait?-2.7:1.65):1.20+Math.max(0,p.y-R)*.16,-(p.z-origin)-lookAhead];
- renderer.render(eye,target,portrait?Math.PI/2.84:Math.PI/3.45);
+ let behind=portrait?Math.max(12,5.76/Math.max(aspect,.28)):10.4,lookAhead=portrait?5.8:7.1;let eye=[camX+(shake*Math.sin(time*48)),camY+shake*Math.cos(time*36),-(p.z-origin)+behind];let target=[menu?(portrait?0:-3.3):p.x*.12,menu?(portrait?-2.7:1.65):1.20+Math.max(0,p.y-R)*.16,-(p.z-origin)-lookAhead];
+ renderer.render(eye,target,portrait?clamp(2*Math.atan(.355/Math.max(.28,aspect)),Math.PI/2.84,1.5):Math.PI/3.45);
 }
 let hudTimer=0;
 function tick(ms){
- let dt=last?Math.min(.11,(ms-last)/1000):.016;last=ms;if(mode!=='paused')time+=dt;
+ let dt=last?Math.min(.11,(ms-last)/1000):.016;last=ms;
  let segs=currentSegments();
  if(mode==='playing'){
-  collectInput();acc+=dt;const tick=1/100;let count=0;while(acc>=tick&&count++<12&&mode==='playing'){let oldX=p.x,oldZ=p.z;step(p,input,segs,tick,emit);input.press=false;input.down=false;input.laneDelta=0;touch.swipeHold=Math.max(0,touch.swipeHold-tick);acc-=tick;let dx=p.x-oldX,dz=p.z-oldZ;let angle=Math.hypot(dx,dz)/R;if(angle>0){q=qmul(quat([-dz,0,-dx],angle*(p.grounded?1:.76)),q);let l=Math.hypot(...q);q=q.map(v=>v/l)}}
+  refreshCue(segs);collectInput();acc+=dt*simScale;
+  // A frozen tutorial still processes a key, touch or swipe immediately.
+  const tick=1/100;if((input.laneDelta||input.press||input.down)&&acc<tick)acc=tick;
+  let count=0;while(acc>=tick&&count++<12&&mode==='playing'){let oldX=p.x,oldZ=p.z;step(p,input,segs,tick,emit);input.press=false;input.down=false;input.laneDelta=0;touch.swipeHold=Math.max(0,touch.swipeHold-tick);acc-=tick;let dx=p.x-oldX,dz=p.z-oldZ;let angle=Math.hypot(dx,dz)/R;if(angle>0){q=qmul(quat([-dz,0,-dx],angle*(p.grounded?1:.76)),q);let l=Math.hypot(...q);q=q.map(v=>v/l)}}
   hudTimer+=dt;if(hudTimer>.075){hud();hudTimer=0}saveTimer+=dt;if(saveTimer>1){saveRun();saveTimer=0}
  }
- if(mode!=='paused'){shake*=Math.exp(-dt*8);for(let a of particles){a.x+=a.vx*dt;a.y+=a.vy*dt;a.z+=a.vz*dt;a.vy-=9*dt;a.life-=dt}particles=particles.filter(a=>a.life>0)}
- if(mode!=='paused'||!renderer.software||Math.floor(ms/140)!==Math.floor((ms-dt*1000)/140))drawScene(segs,dt);requestAnimationFrame(tick);
+ if(mode!=='paused'){let visualDt=mode==='playing'?dt*simScale:dt;time+=visualDt;shake*=Math.exp(-visualDt*8);for(let a of particles){a.x+=a.vx*visualDt;a.y+=a.vy*visualDt;a.z+=a.vz*visualDt;a.vy-=9*visualDt;a.life-=visualDt}particles=particles.filter(a=>a.life>0)}
+ const interval=renderer.software?(mode==='paused'?140:32):0;if(ms-renderAt>=interval){drawScene(segs,Math.min(.12,Math.max(dt,(ms-renderAt)/1000)));renderAt=ms}requestAnimationFrame(tick);
 }
 reset(true);requestAnimationFrame(tick);
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();mode='paused';syncMusic();$('unsupported').hidden=false});
